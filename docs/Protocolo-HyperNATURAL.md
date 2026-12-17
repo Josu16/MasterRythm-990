@@ -63,10 +63,12 @@ con los logs. Si la Teensy arrancó después, usa `list` para recuperarlo.
 @HN END 1 1355
 ```
 
-Cada fila contiene la nota, la ganancia y el nombre de la carpeta. El final incluye
+Cada fila contiene la nota, la ganancia y el nombre de la articulación. El final incluye
 el número de filas y la suma de sus bytes módulo 65536, con el prefijo y sin CR/LF.
 La Teensy conserva el último catálogo válido hasta recibir uno completo. Los nombres
-pueden ocupar hasta 49 bytes. El mapeo de notas sigue definido en `assignNoteToSample()`.
+pueden ocupar hasta 49 bytes. El [kit HNK1](../HyperNaturalSG/README.md) define
+el mapeo. Las líneas `HNSG` y `NXAC` después del catálogo muestran las métricas
+al arrancar y al recibir `list`. La Teensy las reenvía al monitor USB.
 
 ## Pruebas del protocolo
 

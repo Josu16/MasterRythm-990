@@ -1,0 +1,28 @@
+{
+  "bank": "ADAP1069",
+  "workers": 3,
+  "benchmark": true,
+  "mix": [0.5, 0.32, 0],
+  "notes": [
+    {"note": 36, "name": "Yamaha 9000 20x16", "piece": "19--KICK_01", "art": "HIT"},
+    {"note": 38, "name": "Brass Piccolo Open", "piece": "19--SNAR_01", "art": "OP1"},
+    {"note": 42, "name": "Xist Closed", "piece": "19--HHAT_01", "art": "C1P", "choke": 1},
+    {"note": 46, "name": "Xist Open", "piece": "19--HHAT_01", "art": "OPB", "choke": 1},
+    {"note": 44, "name": "Xist Pedal", "piece": "19--HHAT_01", "art": "PDC", "choke": 1},
+    {"note": 37, "name": "Brass Piccolo Side", "piece": "19--SNAR_01", "art": "SID"},
+    {"note": 40, "name": "Brass Piccolo Rim", "piece": "19--SNAR_01", "art": "RIM"},
+    {"note": 50, "name": "Yamaha Tom 8", "piece": "19--TOM1_01", "art": "OP1", "mix": [0.6, 0, 0]},
+    {"note": 48, "name": "Yamaha Tom 10", "piece": "19--TOM2_01", "art": "OP1", "mix": [0.6, 0, 0]},
+    {"note": 45, "name": "Yamaha Tom 12", "piece": "19--TOM3_01", "art": "OP1", "mix": [0.6, 0, 0]},
+    {"note": 43, "name": "Yamaha Tom 14", "piece": "19--TOM4_01", "art": "OP1", "mix": [0.6, 0, 0]},
+    {"note": 41, "name": "Yamaha Tom 16", "piece": "19--TOM5_01", "art": "OP1", "mix": [0.6, 0, 0]},
+    {"note": 49, "name": "Xist Crash 16", "piece": "19--CRSH_02", "art": "HIT"},
+    {"note": 51, "name": "Xist Ride", "piece": "19--RIDE_01", "art": "PRL"},
+    {"note": 53, "name": "Xist Bell", "piece": "19--RIDE_01", "art": "BEL"},
+    {"note": 52, "name": "Xist China", "piece": "19--CHNA_01", "art": "HIT"},
+    {"note": 55, "name": "Xist Splash 10", "piece": "19--SPLS_01", "art": "HIT"},
+    {"note": 57, "name": "Xist Crash 18", "piece": "19--CRSH_03", "art": "HIT"},
+    {"note": 56, "name": "Istanbul Small Stack", "piece": "19--MIXD_02", "art": "HIT"},
+    {"note": 35, "name": "Finger Snaps", "piece": "19--MIXD_05", "art": "HIT"}
+  ]
+}

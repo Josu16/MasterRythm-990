@@ -22,6 +22,7 @@ test:
 	$(CXX) -std=c++11 -Wall -Wextra -Ishared/include -IABRSecuencer/src \
 		ABRSecuencer/src/SGSettings.cpp shared/test/hn_protocol.cpp -o shared/build/hn_protocol
 	./shared/build/hn_protocol
+	$(MAKE) -C HyperNaturalSG test
 
 clean:
 	$(MAKE) -C HyperNaturalSG clean

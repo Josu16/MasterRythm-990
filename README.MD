@@ -35,16 +35,22 @@ de Circle y la configuración del sampler viajan con el repositorio.
 | `make monitor` | Abre el monitor USB con eco y fin de línea LF |
 | `make sampler` | Compila las dependencias y genera `HyperNaturalSG/build/kernel8.img` |
 | `make circle` | Compila solo las siete bibliotecas que usa el sampler |
-| `make test` | Ejecuta las pruebas del protocolo en el ordenador |
+| `make test` | Prueba protocolo, NXAC, selección, voces y concurrencia sin bancos externos |
+| `make -C HyperNaturalSG kits` | Prepara los kits locales a partir de los bancos instalados |
+| `make -C HyperNaturalSG verify` | Compara los tres kits con el motor de referencia |
+| `make -C HyperNaturalSG demo` | Mide el motor en el ordenador y genera dos demos WAV |
 | `make clean` | Limpia las compilaciones de ambas placas, las bibliotecas de Circle y la prueba |
 
 ## Prueba en la protoboard
 
-1. Con el secuenciador parado, carga `HyperNaturalSG/build/kernel8.img` desde el
+1. Prepara [un kit NXAC](HyperNaturalSG/README.md) y copia el elegido como
+   `KIT.HNK` en la raíz de la memoria FAT32 conectada a la Raspberry.
+2. Con el secuenciador parado, carga `HyperNaturalSG/build/kernel8.img` desde el
    bootloader web de la Raspberry.
-2. Cierra el monitor si está abierto y ejecuta `make upload` para la Teensy.
-3. Ejecuta `make monitor`. La Teensy espera a que se abra el puerto USB al arrancar.
-4. Envía `list` y pulsa Enter. Si el catálogo incluye la nota 36, prueba `note 36 100`.
+3. Si la Teensy ya entiende `list`, conserva su firmware. Para instalarlo por
+   primera vez cierra el monitor y ejecuta `make upload`.
+4. Ejecuta `make monitor`. La Teensy espera a que se abra el puerto USB al arrancar.
+5. Envía `list` y pulsa Enter. Si el catálogo incluye la nota 36, prueba `note 36 100`.
 
 ## Archivos del proyecto
 

@@ -33,13 +33,8 @@
 #include <circle/sched/scheduler.h>
 #include <circle/i2cmaster.h>
 #include <circle/usb/usbhcidevice.h>
-// #include <circle/fs/fat/fatfs.h>
-#include <fatfs/ff.h>
 #include <circle/sound/soundbasedevice.h>
 #include <circle/types.h>
-// #include <deque>
-// #include "oscillator.h"
-#include <math.h>    // en C++
 
 #ifdef USE_VCHIQ_SOUND
 	#include <vc4/vchiq/vchiqdevice.h>
@@ -63,40 +58,25 @@ public:
 	TShutdownMode Run (void);
 
 private:
-	// void WriteSoundData (unsigned nFrames);
-
-	void writeWavData (unsigned nFrames, unsigned &remainingBytes, int sampleIndex, int &bufferChunk, u8 *wavRoom);
-
-	// void GetSoundData (void *pBuffer, unsigned nFrames);
-
-	void PrintMemoryInfo();
-
-private:
 	// do not change this order
 	CActLED			m_ActLED;
 	CKernelOptions		m_Options;
 	CDeviceNameService	m_DeviceNameService;
 	CScreenDevice		m_Screen;
+	CInterruptSystem	m_Interrupt;
 	CSerialDevice		m_Serial;
 	CExceptionHandler	m_ExceptionHandler;
-	CInterruptSystem	m_Interrupt;
 	CTimer			m_Timer;
 	CLogger			m_Logger;
 	CScheduler		m_Scheduler;
 	CI2CMaster		m_I2CMaster;
 	CUSBHCIDevice		m_USBHCI;
-	CInterruptSystem	m_InterruptSerial;
 
 #ifdef USE_VCHIQ_SOUND
 	CVCHIQDevice		m_VCHIQ;
 #endif
 	CSoundBaseDevice	*m_pSound;
 
-	// COscillator m_LFO;
-	// COscillator m_VFO;
-   CGPIOPin          *m_pLedPin;     // Pin para LED
-	bool ledState = false;
-	FATFS 			m_FileSystem;
 
 };
 

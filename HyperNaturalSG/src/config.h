@@ -22,13 +22,7 @@
 
 #define SAMPLE_RATE	44100		// overall system clock
 
-#define WRITE_FORMAT	1		// 0: 8-bit unsigned, 1: 16-bit signed, 2: 24-bit signed
-#define WRITE_CHANNELS	2		// 1: Mono, 2: Stereo
-
-#define VOLUME		0.3		// [0.0, 1.0]
-
-#define QUEUE_SIZE_MSECS  5		// size of the sound queue in milliseconds duration
-#define CHUNK_SIZE	32	// number of samples, written to sound device at once
+#define CHUNK_SIZE 64 // palabras DMA estéreo (32 frames I2S)
 
 #define DAC_I2C_ADDRESS	0		// I2C slave address of the DAC (0 for auto probing)
 
