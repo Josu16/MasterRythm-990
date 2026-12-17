@@ -69,8 +69,6 @@ CMultiCoreSupport (pMemorySystem), m_pSound(sound), m_Logger(logger), m_Schedule
 		this
   	);
 
-	m_Serial.RegisterCharReceivedHandler(CharReceivedHandler, this);
-
   	//   inicializa todo a “no asignado”
 	for(int i = 0; i < NUM_NOTES; ++i)
 		m_NoteToSample[i] = -1;
@@ -78,32 +76,28 @@ CMultiCoreSupport (pMemorySystem), m_pSound(sound), m_Logger(logger), m_Schedule
 
 void HyperNaturalSoundGenerator::CharReceivedHandler(u8 nChar, int nStatus, void *pParam)
 {
-   HyperNaturalSoundGenerator *pThis = static_cast<HyperNaturalSoundGenerator *>(pParam);
+    auto &sg = *static_cast<HyperNaturalSoundGenerator *>(pParam);
+    if (nStatus != 0) {
+        sg.parser.reset();
+        return;
+    }
 
-	// pThis->m_Logger.Write(FromKernel, LogWarning, "serial %d", nChar);
-
-	if (nStatus == 0) // Procesar solo si no hay errores
-	{
-		if (pThis->noteComplete) {
-			pThis->TriggerVoice(pThis->currentNote, nChar); // Usa el byte recibido como nota
-			pThis->noteComplete = false;
-		}
-		else {
-			pThis->currentNote = nChar;
-			pThis->noteComplete = true;
-		}
-	}
-	else
-	{
-		// if (noteComplete){
-		// 	noteComplete = false;
-		// }
-		// else {
-		// 	noteComplete 
-		// }
-		// TODO:  DEJAREMOS PENDIENTE LA VALIDACIÓN DE CASO DE ERROR
-		pThis->m_Logger.Write(FromKernel, LogWarning, "Error serial, estado: %d", nStatus);
-	}
+    HN::Command cmd;
+    if (!sg.parser.push(nChar, cmd)) return;
+    // La IRQ sólo valida y encola. El audio consume notas y ganancias en orden.
+    sg.m_SpinLock.Acquire();
+    if (cmd.type == HN::List) {
+        sg.catalogRequested = true;
+    } else {
+        int idx = sg.m_NoteToSample[cmd.note];
+        int next = (sg.pendingHead + 1) % MAX_PENDING_NOTES;
+        if (idx >= 0 && idx < sg.totalInstruments && sg.instruments[idx].numberLayers > 0
+            && next != sg.pendingTail) {
+            sg.pendingCommands[sg.pendingHead] = cmd;
+            sg.pendingHead = next;
+        }
+    }
+    sg.m_SpinLock.Release();
 }
 
 int HyperNaturalSoundGenerator::samplesCheck() {
@@ -278,14 +272,23 @@ void HyperNaturalSoundGenerator::ProcessDirectory(const char *path, const char *
 			// Mostrar nombre y tipo
 			if (fno.fattrib & AM_DIR) {
 				m_Logger.Write(FromKernel, LogWarning, "Directorio %s", fno.fname);
-				strcpy(instruments[totalInstruments].nombre, fno.fname); // NOMBRE DEL INSTRUMENTO
+                if (totalInstruments >= MAX_INSTRUMENTS || strlen(fno.fname) >= MAX_SIZE_INSTRUMENT_NAME) {
+                    m_Logger.Write(FromKernel, LogPanic, "Directorio fuera de limites: %s", fno.fname);
+                    return;
+                }
+                strcpy(instruments[totalInstruments].nombre, fno.fname); // NOMBRE DEL INSTRUMENTO
 				ProcessDirectory((const char *) FullPath, fno.fname);
 				totalInstruments ++;
 			} else {
 				m_Logger.Write (FromKernel, LogNotice, "Nombre del archivo %s ", fno.fname);
 				int index = extractNumber(fno.fname);
 				m_Logger.Write (FromKernel, LogNotice, "WAV WARDADO %s ", fno.fname);
-				strcpy(instruments[totalInstruments].nombreSample[index-1], fno.fname);
+                if (totalInstruments >= MAX_INSTRUMENTS || index < 1 || index > MAX_SAMPLE_LAYERS ||
+                    strlen(fno.fname) >= sizeof(instruments[0].nombreSample[0])) {
+                    m_Logger.Write(FromKernel, LogWarning, "Sample fuera de limites: %s", fno.fname);
+                    continue;
+                }
+                strcpy(instruments[totalInstruments].nombreSample[index-1], fno.fname);
 			}
 		}
 		f_closedir(&dir); // Cerrar directorio
@@ -367,63 +370,44 @@ bool HyperNaturalSoundGenerator::loadSamplesOnRAM() {
 		}
 	}
 	assignNoteToSample();
-	// sendInstrumentInfo();
+	m_Serial.RegisterCharReceivedHandler(CharReceivedHandler, this);
 
 	return true;
 }
 
 
+void HyperNaturalSoundGenerator::sendLine(const char *line) {
+    CString text(line);
+    text += '\n';
+    unsigned offset = 0;
+    while (offset < text.GetLength()) {
+        int written = m_Serial.Write(text.c_str() + offset, text.GetLength() - offset);
+        if (written < 0) return;
+        offset += written;
+        if (offset < text.GetLength()) WaitForInterrupt();
+    }
+}
+
 void HyperNaturalSoundGenerator::sendInstrumentInfo() {
+    // Texto para compartir el canal de vuelta con los logs de Circle.
+    sendLine("\n@HN BEGIN");
+    unsigned count = 0, sum = 0;
+    CString line;
+    for (int note = 0; note < NUM_NOTES; ++note) {
+        int idx = m_NoteToSample[note];
+        if (idx < 0 || idx >= totalInstruments || instruments[idx].numberLayers <= 0) continue;
 
-	// TODO: por ahora se manejará dinámicamente.
-	// // Enviar los parámetros de los instrumentos al microcontrolador principal
-	// int nameSize;
-	// bool endOfName = false;
-	// Instrument currentInstr;
-
-
-	// // bool sqReady = false;
-
-	// // while 
-
-	// m_ActLED.On(); 
-
-	// for (int indexInst = 0; indexInst < MAX_INSTRUMENTS; indexInst ++) {
-	// 	currentInstr = instruments[indexInst];
-		
-	// 	// Determinar número de caracteres del nombre
-	// 	nameSize = 0;
-	// 	while (nameSize < MAX_SIZE_INSTRUMENT_NAME && !endOfName) {
-	// 		if (currentInstr.nombre[nameSize] == '\0') {
-	// 			endOfName = true;
-	// 		}
-	// 		else {
-	// 			nameSize ++;
-	// 		}
-	// 	}
-	// 	// Tamaño total del buffer = 1 (inicio) + 1 (nota) + nameSize + 1 (checksum)
-	// 	// int totalSize = 2 + nameSize + 1;
-	// 	u8 buffer[256]; // Asegúrate de que sea suficientemente grande
-	// 	int pos = 0;
-
-	// 	// Byte de inicio con tipo de mensaje
-	// 	buffer[pos++] = (0xF << 4) | 0x0;
-
-	// 	// Nota del instrumento
-	// 	buffer[pos++] = currentInstr.nota;
-
-	// 	// Nombre del instrumento
-	// 	for (int i = 0; i < nameSize; ++i) {
-	// 		buffer[pos++] = currentInstr.nombre[i];
-	// 	}
-
-	// 	// Checksum o tamaño del nombre
-	// 	buffer[pos++] = nameSize;
-
-	// 	// Enviar todo el mensaje de una sola vez
-	// 	m_Serial.Write(buffer, pos);
-	// }
-	// m_ActLED.Off();
+        m_SpinLock.Acquire();
+        float gain = instruments[idx].instrumentGain;
+        m_SpinLock.Release();
+        unsigned level = static_cast<unsigned>(gain * 127.0f + 0.5f);
+        line.Format("@HN %u %u %s", static_cast<unsigned>(note), level, instruments[idx].nombre);
+        sum = HN::catalogSum(sum, line.c_str());
+        sendLine(line.c_str());
+        ++count;
+    }
+    line.Format("@HN END %u %u", count, sum);
+    sendLine(line.c_str());
 }
 
 void HyperNaturalSoundGenerator::loop() {
@@ -463,37 +447,16 @@ void HyperNaturalSoundGenerator::loop() {
 		m_Logger.Write(FromKernel, LogNotice, "-frames iniciales: %d", framesAvail);
 	}
 	
-	m_Logger.Write(FromKernel, LogNotice, "Despertando core 1");
-	readyCore1 = true;
-
-
-
-	// unsigned nCelsius = CCPUThrottle::Get ()->GetTemperature ();
-	// 		m_Logger.Write (fromC2, LogNotice, "Temperatura actual %d", nCelsius);
-		
-	// u8 note;
-	// // u8 velocity;
-	// while (true) {
-	// 	// if (m_Serial.Read(&note, 1) > 0 && m_Serial.Read(&velocity, 1) > 0) {
-	// 	// 		TriggerVoice(note, velocity);
-	// 	// }
-	// 	if (m_Serial.Read(&note, 1) > 0) {
-	// 		tmpVelocity ++;
-
-	// 		if (tmpVelocity >= 127 ) {
-	// 			tmpVelocity = 1;
-	// 		}
-
-
-	// 		TriggerVoice(note, tmpVelocity);
-	// 	}
-	// 	// espera ligera hasta próxima IRQ
-	// 	// Arch::Halt();
-	// 	// m_Scheduler.Yield();
-	// }
-	// while(1) {
-	// 	m_Scheduler.Yield();
-	// }
+    readyCore1 = true;
+    // Enviar las respuestas fuera de las IRQ de UART y audio.
+    for (;;) {
+        m_SpinLock.Acquire();
+        bool send = catalogRequested;
+        catalogRequested = false;
+        m_SpinLock.Release();
+        if (send) sendInstrumentInfo();
+        WaitForInterrupt();
+    }
 }
 
 void HyperNaturalSoundGenerator::OnNeedDataAdapter(void* ctx)
@@ -522,59 +485,39 @@ void HyperNaturalSoundGenerator::getVelocityRange(int layer, int numLayers, int*
 	}
 }
 
+void HyperNaturalSoundGenerator::applyCommand(HN::Command cmd) {
+    Instrument &instrument = instruments[m_NoteToSample[cmd.note]];
+    if (cmd.type == HN::Gain) {
+        instrument.instrumentGain = cmd.value / 127.0f;
+        catalogRequested = true;
+        return;
+    }
+
+    if (instrument.instrumentGain == 0.0f) return;
+    for (Voice &voice : m_Voices) {
+        if (voice.active) continue;
+        u8 layer = determineLayerInstrument(cmd.value, instrument.numberLayers);
+        voice.sample = &instrument.samples[layer];
+        voice.pos = 0;
+        int velMin, velMax;
+        getVelocityRange(layer, instrument.numberLayers, &velMin, &velMax);
+        float t = (cmd.value - velMin) / static_cast<float>(velMax - velMin);
+        float minGain = voice.sample->minGain;
+        voice.gain = (minGain + (1.0f - minGain) * t) * instrument.instrumentGain;
+        voice.active = true;
+        break;
+    }
+}
+
 void HyperNaturalSoundGenerator::OnNeedData()
 {
-	// m_Logger.Write(FromKernel, LogError, "bien isr") ;
-	// unsigned currentTime = m_Timer.GetTicks();  // Tiempo actual
-// 1. Activar todas las notas pendientes
-	m_SpinLock.Acquire ();
-	while (pendingTail != pendingHead) {
-		if (pendingNotes[pendingTail].used) {
-			u8 note = pendingNotes[pendingTail].note;
-			u8 velocity = pendingNotes[pendingTail].velocity;
-			// unsigned arrivalTime = pendingNotes[pendingTail].arrivalTime;
-			// unsigned delay = currentTime - arrivalTime;  // Retraso en ticks o ms
-			// m_Logger.Write(FromKernel, LogDebug, "Nota %u con retraso %u ms", note, delay);
+    m_SpinLock.Acquire();
+    while (pendingTail != pendingHead) {
+        applyCommand(pendingCommands[pendingTail]);
+        pendingTail = (pendingTail + 1) % MAX_PENDING_NOTES;
+    }
+    m_SpinLock.Release();
 
-			// Buscar una voz libre y activarla
-			for (int i = 0; i < MAX_VOICES; ++i) {
-					if (!m_Voices[i].active) {
-						int idx = m_NoteToSample[note];
-						if (idx >= 0) {
-							// m_Voices[i].sample = &sampleInfo[idx]
-							u8 layer = determineLayerInstrument(velocity, instruments[idx].numberLayers);
-							m_Voices[i].sample = &instruments[idx].samples[layer];
-							m_Voices[i].pos = 0;
-							m_Voices[i].active = true;
-							
-							// Calcular la ganancia interpolada
-							int vel_min, vel_max;
-							m_Logger.Write(FromKernel, LogNotice, "Capas: %d", instruments[idx].numberLayers);
-							getVelocityRange(layer, instruments[idx].numberLayers, &vel_min, &vel_max);
-
-							float t = (velocity - vel_min) / static_cast<float>(vel_max - vel_min);
-							float minGain = m_Voices[i].sample->minGain;
-							float layerGain = minGain + (1.0f - minGain) * t;
-
-							float instrumentGain = instruments[idx].instrumentGain;
-							m_Voices[i].gain = layerGain * instrumentGain;
-
-							// Depuración
-							 m_Logger.Write(FromKernel, LogNotice, "Nota %u, Velocity %u, Layer %u, vel_min %d, vel_max %d, minGain %f, layerGain %f, instrumentGain %f, finalGain %f",
-                                       note, velocity, layer, vel_min, vel_max, m_Voices[i].sample->minGain, layerGain, instrumentGain, m_Voices[i].gain);
-							
-						}
-						break;
-					}
-			}
-			pendingNotes[pendingTail].used = false;  // Liberar entrada
-		}
-		pendingTail = (pendingTail + 1) % MAX_PENDING_NOTES;
-	}
-	m_SpinLock.Release ();
-
-
-	// AQUÍ COMIENZA EL FRAGMENTO NO SINCRONIZADO CON ISR, PARA REGRESAR, ELIMINE TODO EL CÓDIGO DE ARRIBA DE LA FUNCIÓN ISR.
 	static float mixBuf[CHUNK_SIZE * WRITE_CHANNELS] = {0};
 
 	// Reiniciar el buffer de mezcla a cero
@@ -651,77 +594,6 @@ void HyperNaturalSoundGenerator::OnNeedData()
 	if (nResult != (int)sizeof(outputBuf)) {
 		m_Logger.Write(FromKernel, LogError, "no se pudo escribir el bloque");
 	}
-}
-
-void HyperNaturalSoundGenerator::TriggerVoice(u8 note, u8 velocity)
-{
-	// const char *mensaje = "\n";
-	// m_Logger.Write(fromC1, LogWarning, "not %d vel %d", note, velocity);
-	// m_Logger.Write(fromC1, LogWarning, "not %d ", note);
-	// m_Serial.Write(mensaje, strlen(mensaje));
-	
-
-	// DisableInterrupts();
-	int idx = m_NoteToSample[note]; // note number
-	if (idx < 0) {
-		// EnableInterrupts();
-		m_Logger.Write(FromKernel, LogNotice, "nota mala %d", note);
-		return;   // no hay sample para esta nota
-	}
-
-
-
-	// DEPURACIÓN
-	// tmpVelocity ++;
-	// if (tmpVelocity > 127) {
-	// 	tmpVelocity = 1;
-	// }
-	// m_Logger.Write(FromKernel, LogNotice, "Velocity %d", tmpVelocity);
-
-
-	m_SpinLock.Acquire ();
-	int next = (pendingHead + 1) % MAX_PENDING_NOTES;
-	if (next != pendingTail) {  // Verifica que la cola no esté llena
-		// pendingNotes[pendingHead].arrivalTime = m_Timer.GetTicks();  // Registrar tiempo de llegada
-		pendingNotes[pendingHead].note = note;
-		pendingNotes[pendingHead].velocity = velocity;
-		pendingNotes[pendingHead].used = true;
-		pendingHead = next;
-	} else {
-		m_Logger.Write(FromKernel, LogWarning, "Cola de notas llena");
-	}
-	m_SpinLock.Release ();
-
-	// USAR SOLO CON FINES DE DEPURACIÓN
-	// ayuda a determinar la polifonia que se está consumiendo
-	// sin embargo aparentemente la escritura serial provoca problemas de sincronización con la 
-	// ISR del driver de audio.
-	// for (int i=0; i<MAX_VOICES; i++) { 
-	// 	if (m_Voices[i].active) {
-	// 		m_Logger.Write(FromKernel, LogNotice, "Voz %d esta %d", i, m_Voices[i].active);
-	// 	}
-	// }
-
-	// VERSIÓN NO SINCRONIZADA CON ISR
-   //  // busca una ranura libre
-   //  for (int i = 0; i < MAX_VOICES; ++i) {
-	// 	// m_Logger.Write(FromKernel, LogNotice, "Voz %d esta %d", i, m_Voices[i].active);
-	// 	if (!m_Voices[i].active) {
-	// 		m_Voices[i].sample = &sampleInfo[idx];
-	// 		m_Voices[i].pos    = 0;
-	// 		m_Voices[i].gain   = 0.2f;
-	// 		m_Voices[i].active = true;
-
-	// 		// EnableInterrupts();
-
-	// 		// m_Logger.Write(FromKernel, LogNotice, "sampleInfo.startIndex %d", sampleInfo->startIndex);
-	// 		// m_Logger.Write(FromKernel, LogNotice, "sampleInfo.sampleSize %d", sampleInfo->sampleSize);
-	// 		return;
-	// 	}
-   //  }
-	// //  EnableInterrupts();
-	// //  m_Logger.Write(FromKernel, LogNotice, "Nota activa %d", note);
-   //  // opcional: si está lleno, podrías robar la voz más antigua o descartarla
 }
 
 void HyperNaturalSoundGenerator::assignNoteToSample() {

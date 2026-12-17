@@ -1,31 +1,38 @@
-#ifndef  SGSETTINGS_H
-#define SGSETTINGS_H
+#pragma once
 
-/*
-Esta clase está estrechamente relacionada con HyperNaturalSoundGenerator.h/.cpp
-localizada en SoundGenerator/HyperNatural/src/ porque sus parámetros y configuración
-definen los parámetros de esta clase, por ejemplo: MAX_INSTRUMENTS
-*/
-
-#include <Arduino.h>
-
-static constexpr int MAX_INSTRUMENTS = 20;
-// Tamaño máximo de caracteres permitidos para un instrumento
-static constexpr int MAX_SIZE_INSTRUMENT_NAME = 50;
+#include "HNProtocol.h"
 
 struct Instrument {
-    int nota;
-    char nombre[50];
-    float instrumentGain = 0.0f;
+    HN::Byte nota;
+    HN::Byte gain;
+    char nombre[HN::NameSize];
 };
 
 class SGSettings {
-   private:
-      Instrument instruments[MAX_INSTRUMENTS];
-      int totalInstruments = 0;
-   public:
-      SGSettings();
-      bool readInfoInstruments();
-};
+public:
+    enum Result { Incomplete, Complete, Invalid };
 
-#endif
+    Result readInfoInstruments(char byte);
+    Result readUsb(char byte, HN::Command &command);
+    int count() const { return total; }
+    const Instrument *instrument(int index) const {
+        return index >= 0 && index < total ? &instruments[index] : nullptr;
+    }
+
+private:
+    // Un catálogo incompleto no reemplaza al último catálogo válido.
+    Instrument instruments[HN::MaxInstruments]{};
+    Instrument staging[HN::MaxInstruments]{};
+    int total = 0;
+    int received = 0;
+    unsigned sum = 0;
+    bool receiving = false;
+
+    struct Line {
+        char data[HN::NameSize + 16];
+        unsigned length = 0;
+        bool overflow = false;
+        Result push(char byte);
+    };
+    Line uart, usb;
+};

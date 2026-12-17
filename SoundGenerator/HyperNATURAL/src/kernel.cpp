@@ -71,8 +71,7 @@ boolean CKernel::Initialize (void)
 
 	if (bOK)
 	{
-		// bOK = m_Serial.Initialize (115200);
-		m_Serial.Initialize(115200, 8, 1, CSerialDevice::ParityNone); // ParityNone = 0
+		bOK = m_Serial.Initialize(HN::Baud, 8, 1, CSerialDevice::ParityNone);
 	}
 
 	if (bOK)

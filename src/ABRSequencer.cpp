@@ -23,7 +23,10 @@ ABRSequencer::ABRSequencer(uint8_t PPQN)
     pinMode(14, OUTPUT);
     pinMode(15, OUTPUT);
 
-    Serial6.begin(115200, SERIAL_8N1);
+    static uint8_t rxStorage[2048], txStorage[QUEUE_SIZE * 4];
+    Serial6.begin(HN::Baud, SERIAL_8N1);
+    Serial6.addMemoryForRead(rxStorage, sizeof(rxStorage));
+    Serial6.addMemoryForWrite(txStorage, sizeof(txStorage));
     
     // Vincula la instancia actual a la referencia estática
     instance = this;
@@ -88,8 +91,6 @@ void ABRSequencer::initializePattern() {
 void ABRSequencer::beginSequencer() {
     readAllPatterns();
     initializePattern();
-    // Leer información de instrumentos
-    // soundGeneratorSettings.readInfoInstruments();
     soundGenerator.initializeSG();
 }
 
@@ -190,6 +191,12 @@ void ABRSequencer::updateBpm() {
     }
 }
 
+static void sendToSampler(HN::Command cmd) {
+    if (!cmd.valid()) return;
+    HN::Frame frame(cmd);
+    Serial6.write(frame.bytes, sizeof(frame.bytes));
+}
+
 void ABRSequencer::loop() {
     // Actualizaciones de pantallas.
     screens.refreshUi();
@@ -248,37 +255,38 @@ void ABRSequencer::loop() {
         patternLength = pattern.eventsByVariant[valuesMainScreen.currentVariationIndex - 1];
     }
 
-    // // Sound Generator
-    // soundGenerator.playSounds(soundsPlaying);
-    // if (fullBuffer) {
-    //     Serial.println("Buffer de Hyper NATURAL lleno");
-    //     fullBuffer = false;
-    // }
-    // Zona temporal ++++++++++++++++++++++
-    uint8_t note;
-    uint8_t velocity;
-    while (!soundsPlaying.isEmpty()) {
-        // Serial.print("Note: ");
-        soundsPlaying.dequeue(note, velocity);
-        // Serial.println(note);
-        // if (note == 42 || note == 36 || note == 56 || note == 35 || note == 39) {
-        if (note == 39) note = 35;
-        Serial6.write(note);
-        Serial6.write(velocity);
-        Serial.print("Nota desde teensy: ");
-        Serial.print(note);
-        Serial.print("  ");
-        Serial.println(velocity);
-        // }
-        
+    // Priorizar golpes sobre consultas USB. El timer también modifica la cola.
+    while (Serial6.availableForWrite() >= 4 && !soundsPlaying.isEmpty()) {
+        uint8_t note, velocity;
+        noInterrupts();
+        bool available = soundsPlaying.dequeue(note, velocity);
+        interrupts();
+        if (!available) break;
+        if (note == 39) note = 35; // Mapeo temporal del secuenciador.
+        sendToSampler({HN::Note, note, velocity});
     }
-    
-    // FIN Zona temporal +++++++++++++++++++
 
-    // Salida serial de RBPI
-    while (Serial6.available() > 0) {
+    // Conservar el monitor de Circle y leer el catálogo sin bloquear el arranque.
+    for (int i = 0; i < 128 && Serial6.available(); ++i) {
         char c = Serial6.read();
         Serial.write(c);
+        auto result = soundGeneratorSettings.readInfoInstruments(c);
+        if (result == SGSettings::Complete) {
+            Serial.print("Instrumentos recibidos: ");
+            Serial.println(soundGeneratorSettings.count());
+        } else if (result == SGSettings::Invalid) {
+            Serial.println("Catalogo incorrecto. Reintenta con list.");
+        }
+    }
+
+    HN::Command cmd;
+    while (Serial.available() && Serial6.availableForWrite() >= 4) {
+        auto result = soundGeneratorSettings.readUsb(Serial.read(), cmd);
+        if (result == SGSettings::Complete) sendToSampler(cmd);
+        else if (result == SGSettings::Invalid) {
+            Serial.println("Usa list, note <nota> <1-127> o gain <nota> <0-127>");
+        }
+        if (result != SGSettings::Incomplete) break;
     }
 }
 

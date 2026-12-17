@@ -1,5 +1,6 @@
 #include <MidiParser.h>
 #include <SdFat.h>
+#include <algorithm>
 #include <math.h>
 #include <string>
 

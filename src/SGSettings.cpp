@@ -1,115 +1,86 @@
 #include "SGSettings.h"
+#include <string.h>
 
-static enum State {
-   WAIT_FOR_START,
-   READ_NOTE,
-   READ_NAME,
-   READ_CHECKSUM
-} state;
-
-static uint8_t note = 0;
-static char nameBuffer[MAX_SIZE_INSTRUMENT_NAME + 1];
-static uint8_t nameIndex = 0;
-static uint8_t expectedLength = 0;
-
-SGSettings::SGSettings() {
-   
+// Lee sólo decimales sin signo. El llamador valida el separador.
+static bool number(const char *&p, unsigned limit, unsigned &value) {
+    if (*p < '0' || *p > '9') return false;
+    value = 0;
+    do {
+        value = value * 10 + (*p++ - '0');
+        if (value > limit) return false;
+    } while (*p >= '0' && *p <= '9');
+    return true;
 }
 
-bool SGSettings::readInfoInstruments() {
+SGSettings::Result SGSettings::Line::push(char byte) {
+    if (byte != '\r' && byte != '\n') {
+        if (!byte || length >= sizeof(data) - 1) overflow = true;
+        else data[length++] = byte;
+        return Incomplete;
+    }
+    data[length] = '\0';
+    Result result = overflow ? Invalid : (length ? Complete : Incomplete);
+    length = 0;
+    overflow = false;
+    return result;
+}
 
-   // Enviando byte de preparando estado:
-   // bool sgReady = false;
-   // while (!sgReady) {
-   //    Serial6.write(0xA);
-   //    if (Serial6.available() > 0) {
-   //       sgReady = true;
-   //    }
-   //    else {
-   //       delay(500);
-   //    }
-   // }
+SGSettings::Result SGSettings::readUsb(char byte, HN::Command &cmd) {
+    Result result = usb.push(byte);
+    if (result != Complete) return result;
+    const char *p = usb.data;
+    if (strcmp(p, "list") == 0) {
+        cmd = {HN::List, 0, 0};
+        return Complete;
+    }
 
+    HN::Type type;
+    if (strncmp(p, "gain ", 5) == 0) type = HN::Gain;
+    else if (strncmp(p, "note ", 5) == 0) type = HN::Note;
+    else return Invalid;
+    p += 5;
+    unsigned note, value;
+    if (!number(p, 127, note) || *p++ != ' ' || !number(p, 127, value) || *p) return Invalid;
+    cmd = {type, static_cast<HN::Byte>(note), static_cast<HN::Byte>(value)};
+    return cmd.valid() ? Complete : Invalid;
+}
 
-   
-   bool readedInfo = false;
-   Serial.println("Entrando a la espera de HyperNatural Sound Generator");
-   state = WAIT_FOR_START;
-   // while (!readedInfo) {
-      // leer los datos
-      // Intentar leer todo el buffer
+SGSettings::Result SGSettings::readInfoInstruments(char byte) {
+    Result result = uart.push(byte);
+    if (result == Incomplete || strncmp(uart.data, "@HN ", 4) != 0) return Incomplete;
+    const char *p = uart.data + 4;
+    if (result == Complete && strcmp(p, "BEGIN") == 0) {
+        receiving = true;
+        received = 0;
+        sum = 0;
+        return Incomplete;
+    }
+    if (!receiving) return Incomplete;
+    receiving = false;
+    if (result == Invalid) return Invalid;
 
-      // hacer un método de recuperación del protocolo más avanzado,
+    if (strncmp(p, "END ", 4) == 0) {
+        p += 4;
+        unsigned count, checksum;
+        if (!number(p, HN::MaxInstruments, count) || *p++ != ' ' ||
+            !number(p, 65535, checksum) || *p || count != static_cast<unsigned>(received) ||
+            checksum != sum) return Invalid;
+        memcpy(instruments, staging, received * sizeof(Instrument));
+        total = received;
+        return Complete;
+    }
 
-      // puede funcionar enviara datos redundantes, dos bytes de inicio, dos bytes de mensaje, etc.
-
-      // implementar desde la raspberry un envío de los datos cada x tiempo y que ambos flujos se bloqueen
-
-      // hasta que ambos flujos confirmen la información correcta. para que sea un protocolo robusto.
-
-      // UPDATE: TODO: Por ahora la comunicación va a ser unidireccional del secuenciador hacia el módulo, esto para facilitar
-      // la operación de comunicación, la limitante es que no se pueden aceptar nuevas configuraciones de sonidos dinámicamente
-      // porque el secuenciador va a asumir que los instrumentos están en ciertos "posiciones" de memoria (índices quemados).
-
-      digitalWrite(14, HIGH);
-
-      delay(2000);
-
-      while (Serial6.available()) {
-         Serial.println(Serial6.read());
-         delay(100);
-      }
-
-      digitalWrite(14, LOW);
-
-      // while (Serial6.available()) {
-      //    uint8_t byte = Serial6.read();
-      //    switch (state) {
-      //       case WAIT_FOR_START:
-      //       if (byte == 0xF0) {
-      //             Serial.println("Byte de inicio");
-      //             state = READ_NOTE;
-      //          }
-      //          break;
-
-      //       case READ_NOTE:
-      //          note = byte;
-      //          nameIndex = 0;
-      //          memset(nameBuffer, 0, sizeof(nameBuffer));
-      //          state = READ_NAME;
-      //          break;
-
-      //       case READ_NAME:
-      //          nameBuffer[nameIndex++] = byte;
-      //          if (nameIndex >= MAX_SIZE_INSTRUMENT_NAME) {
-      //             // Protege de overflow
-      //             nameIndex = MAX_SIZE_INSTRUMENT_NAME - 1;
-      //          }
-      //          state = READ_CHECKSUM;
-      //          break;
-
-      //       case READ_CHECKSUM:
-      //          expectedLength = byte;
-      //          nameBuffer[expectedLength] = '\0'; // Terminamos la cadena
-
-      //          if (expectedLength == nameIndex) {
-      //             // ✅ Mensaje válido
-      //             Serial.println("Instrumento recibido:");
-      //             Serial.print("Nota: "); Serial.println(note);
-      //             Serial.print("Nombre: "); Serial.println(nameBuffer);
-      //          } else {
-      //             // ❌ Error: longitud no coincide
-      //             Serial.println("Error: longitud de nombre no coincide");
-      //          }
-
-      //          state = WAIT_FOR_START;
-      //          readedInfo = true;
-      //          break;
-      //    }
-      // }
-
-
-
-   // }
-   return readedInfo;
+    unsigned note, gain;
+    if (received == HN::MaxInstruments || !number(p, 127, note) || *p++ != ' ' ||
+        !number(p, 127, gain) || *p++ != ' ' || !*p || strlen(p) >= HN::NameSize) return Invalid;
+    for (int i = 0; i < received; ++i) {
+        if (staging[i].nota == note) return Invalid;
+    }
+    Instrument &inst = staging[received++];
+    inst.nota = note;
+    inst.gain = gain;
+    strcpy(inst.nombre, p);
+    sum = HN::catalogSum(sum, uart.data);
+    receiving = true;
+    return Incomplete;
 }

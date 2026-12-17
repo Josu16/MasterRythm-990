@@ -4,6 +4,7 @@
 #ifndef HYPERNATURALSOUNDGENERATOR
 #define HYPERNATURALSOUNDGENERATOR
 
+#include "../../../include/HNProtocol.h"
 #include <circle/logger.h>
 #include <circle/types.h>
 #include <circle/sound/soundbasedevice.h>
@@ -29,7 +30,7 @@ static constexpr int MAX_PENDING_NOTES = MAX_VOICES * 2;
 static constexpr int NUM_NOTES = 128;
 
 // Máximo número de instrumentos (multiplicado por 6)
-static constexpr int MAX_INSTRUMENTS = 20;
+static constexpr int MAX_INSTRUMENTS = HN::MaxInstruments;
 
 // Máximo número de capas por instrumento (expresividad del generador de sonidos)
 static constexpr int MAX_SAMPLE_LAYERS = 6;
@@ -38,7 +39,7 @@ static constexpr int MAX_SAMPLE_LAYERS = 6;
 static constexpr int MAX_WAV_FILES = 20;
 
 // Tamaño máximo de caracteres permitidos para un instrumento
-static constexpr int MAX_SIZE_INSTRUMENT_NAME = 50;
+static constexpr int MAX_SIZE_INSTRUMENT_NAME = HN::NameSize;
 
 struct WAVHeader {
 	char chunkID[4];        // "RIFF"
@@ -79,14 +80,6 @@ struct Voice {
     volatile bool active = false; // voz en uso
 };
 
-// Estructura de cola circular para sincronizar los chunks de la interrupción y reducir jitter
-struct PendingNote {
-    u8 note;    // Número de la nota MIDI o similar
-    u8 velocity; // dinámica de la nota.
-    unsigned arrivalTime; // Tiempo de llegada en ticks o milisegundos
-    bool used;  // Indica si esta entrada está ocupada
-};
-
 class HyperNaturalSoundGenerator
 #ifdef ARM_ALLOW_MULTI_CORE
 	: public CMultiCoreSupport
@@ -116,7 +109,7 @@ private:
    CScheduler		m_Scheduler;
    CDeviceNameService &m_DeviceNameService;
    FATFS 			m_FileSystem;
-   CSerialDevice m_Serial;
+   CSerialDevice &m_Serial;
    CTimer &m_Timer;
    CActLED			m_ActLED;
    
@@ -137,24 +130,21 @@ private:
    Voice m_Voices[MAX_VOICES];
 
 
-   PendingNote pendingNotes[MAX_PENDING_NOTES];
+   HN::Command pendingCommands[MAX_PENDING_NOTES];
    volatile int pendingHead = 0;  // Índice para insertar nuevas notas
    volatile int pendingTail = 0;  // Índice para sacar notas
 
-   int tmpVelocity = 1;
+   HN::Parser parser;
+   bool catalogRequested = true; // Protegido por m_SpinLock.
 
    // multi-threading
    volatile bool readyCore1 = false;
    volatile bool readyCore2 = false;
    volatile bool readyCore3 = false;
 
-   // buffer for note and velocity
-   volatile bool noteComplete = false;
-   volatile u8 currentNote = 0;
-
    CSpinLock m_SpinLock;
 
-   void TriggerVoice(u8 note, u8 velocity);
+   void applyCommand(HN::Command cmd);
    void OnNeedData();
    static void OnNeedDataAdapter(void* ctx);
    void assignNoteToSample();
@@ -164,6 +154,7 @@ private:
    void getVelocityRange(int layer, int numLayers, int* vel_min, int* vel_max);
    static void CharReceivedHandler(u8 nChar, int nStatus, void *pParam);
    void sendInstrumentInfo();
+   void sendLine(const char *line);
 };
 
 #endif
