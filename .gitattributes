@@ -1,0 +1,8 @@
+# Conservar los finales de línea de los scripts al clonar desde Windows.
+Makefile text eol=lf
+*.mk text eol=lf
+**/configure text eol=lf
+**/makeall text eol=lf
+**/makedoc text eol=lf
+**/makelatest text eol=lf
+*.sh text eol=lf

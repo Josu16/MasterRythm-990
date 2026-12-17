@@ -1,6 +1,15 @@
 {
-   "files.associations": {
-      "numeric": "cpp",
-      "ostream": "cpp"
-   }
+    "files.associations": {
+        "algorithm": "cpp",
+        "numeric": "cpp",
+        "ostream": "cpp"
+    },
+    "files.exclude": {
+        "HyperNaturalSG/.local-original": true,
+        "HyperNaturalSG/third_party/circle": true
+    },
+    "files.watcherExclude": {
+        "**/HyperNaturalSG/.local-original/**": true,
+        "**/HyperNaturalSG/third_party/circle/**": true
+    }
 }
